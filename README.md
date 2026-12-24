@@ -9,9 +9,10 @@ The primary route is an atlas, not a forecast or simulation. Every earthquake
 shown comes from an official USGS feed or from a clearly labeled, narrower USGS
 fallback snapshot.
 
-View the [deployed site](https://mapping-earthquakes.netlify.app/). The existing
-deployment will not contain this redesign until its pull request is reviewed,
-merged, and deployed.
+Hosted deployment status is currently unverified: the legacy Netlify target
+(`https://mapping-earthquakes.netlify.app/`) returned 404 on 2026-08-30 and is
+not live evidence. Run the application locally with the commands below until a
+deployment is explicitly restored and verified.
 
 ## Experience
 
