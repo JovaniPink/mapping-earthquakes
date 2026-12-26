@@ -50,30 +50,61 @@ const emptyBasemapStyle = JSON.stringify({
 
 /**
  * @param {Page} page
- * @param {{liveFeed?: 'fixture' | 'revised-on-refresh' | 'unavailable'}} [options]
+ * @param {{
+ *   liveFeed?: 'fixture' | 'revised-on-refresh' | 'unavailable' | 'custom',
+ *   customLivePayload?: string,
+ *   basemap?: 'fixture' | 'unavailable',
+ *   fallback?: 'bundled' | 'unavailable',
+ *   waitForMapReady?: boolean,
+ * }} [options]
  */
-export async function openAtlas(page, { liveFeed = 'fixture' } = {}) {
+export async function openAtlas(
+  page,
+  {
+    liveFeed = 'fixture',
+    customLivePayload,
+    basemap = 'fixture',
+    fallback = 'bundled',
+    waitForMapReady = basemap === 'fixture',
+  } = {}
+) {
   /** @type {string[]} */
   const pageErrors = [];
   /** @type {string[]} */
   const externalRequests = [];
+  /** @type {string[]} */
+  const workerUrls = [];
   let liveRequestCount = 0;
   page.on('pageerror', (error) => pageErrors.push(error.message));
+  page.on('worker', (worker) => workerUrls.push(worker.url()));
 
   await page.route('**/*', async (route) => {
     const requestUrl = new URL(route.request().url());
 
     if (requestUrl.origin === atlasTestOrigin) {
+      if (
+        fallback === 'unavailable' &&
+        requestUrl.pathname.includes('significant_month')
+      ) {
+        await route.abort('failed');
+        return;
+      }
       await route.continue();
       return;
     }
 
     if (requestUrl.href === liveFeedUrl) {
-      if (liveFeed === 'fixture' || liveFeed === 'revised-on-refresh') {
+      if (
+        liveFeed === 'fixture' ||
+        liveFeed === 'revised-on-refresh' ||
+        (liveFeed === 'custom' && customLivePayload)
+      ) {
         const body =
-          liveFeed === 'revised-on-refresh' && liveRequestCount > 0
-            ? revisedFixture
-            : liveFixture;
+          liveFeed === 'custom' && customLivePayload
+            ? customLivePayload
+            : liveFeed === 'revised-on-refresh' && liveRequestCount > 0
+              ? revisedFixture
+              : liveFixture;
         liveRequestCount += 1;
         await route.fulfill({
           status: 200,
@@ -87,11 +118,19 @@ export async function openAtlas(page, { liveFeed = 'fixture' } = {}) {
     }
 
     if (requestUrl.href === basemapStyleUrl) {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: emptyBasemapStyle,
-      });
+      if (basemap === 'fixture') {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: emptyBasemapStyle,
+        });
+      } else {
+        await route.fulfill({
+          status: 503,
+          contentType: 'text/plain',
+          body: 'Service Unavailable',
+        });
+      }
       return;
     }
 
@@ -105,14 +144,19 @@ export async function openAtlas(page, { liveFeed = 'fixture' } = {}) {
   await expect(page.locator('#feed-label')).not.toHaveText(
     'Connecting to USGS'
   );
-  await expect(page.locator('#earthquake-map')).toHaveAttribute(
-    'data-ready',
-    'true'
-  );
+  if (waitForMapReady) {
+    await expect(page.locator('#earthquake-map')).toHaveAttribute(
+      'data-ready',
+      'true'
+    );
+  }
 
   return {
     get liveRequestCount() {
       return liveRequestCount;
+    },
+    get workerUrls() {
+      return [...workerUrls];
     },
     assertClean() {
       expect(externalRequests, 'unexpected external browser requests').toEqual(

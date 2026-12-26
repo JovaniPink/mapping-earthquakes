@@ -80,7 +80,7 @@ export function isFeatureCollection(payload) {
  */
 export function toFiniteNumber(value) {
   if (
-    value == null ||
+    (typeof value !== 'number' && typeof value !== 'string') ||
     (typeof value === 'string' && value.trim().length === 0)
   ) {
     return null;
@@ -142,9 +142,10 @@ export function normalizeFeature(feature) {
     typeof properties.alert === 'string' && ALERT_LEVELS.has(properties.alert)
       ? /** @type {AlertLevel} */ (properties.alert)
       : null;
+  const id = String(candidate.id ?? `${longitude}:${latitude}:${time}`);
   return {
     type: 'Feature',
-    id: String(candidate.id ?? `${longitude}:${latitude}:${time}`),
+    id,
     geometry: {
       type: 'Point',
       coordinates: /** @type {[number, number, number]} */ ([
@@ -154,6 +155,7 @@ export function normalizeFeature(feature) {
       ]),
     },
     properties: {
+      eventId: id,
       mag: magnitude,
       place: String(properties.place || 'Unknown location'),
       time,

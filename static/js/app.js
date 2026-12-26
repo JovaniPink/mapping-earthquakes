@@ -1,5 +1,6 @@
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+import maplibreWorkerUrl from 'url:maplibre-gl/dist/maplibre-gl-worker.mjs';
 import fallbackMetadataUrl from 'url:../data/significant_month.meta.json';
 import fallbackSnapshotUrl from 'url:../data/significant_month.geojson';
 import tectonicPlatesUrl from 'url:../data/PB2002_boundaries.json';
@@ -23,11 +24,14 @@ import {
   filterFeatures,
   getFeedStatus,
   getLegendEntries,
+  getMagnitudeColor,
   getRefreshTimelineIndex,
   selectStrongest,
   summarizeFeatures,
   validateFallbackReceipt,
 } from './earthquake-data.js';
+
+maplibregl.setWorkerUrl(new URL(maplibreWorkerUrl, window.location.href).href);
 
 const MAP_STYLE = 'https://tiles.openfreemap.org/styles/fiord';
 /** @type {import('geojson').FeatureCollection} */
@@ -116,6 +120,7 @@ const elements = {
   'earthquake-map': requiredElement('earthquake-map', HTMLDivElement),
 };
 
+const atlasShell = requiredSelector(document, '.atlas-shell');
 const atlasPanel = requiredSelector(document, '.atlas-panel');
 const panelToggleIcon = requiredSelector(
   elements['panel-toggle'],
@@ -138,6 +143,8 @@ const timelinePlayIcon = requiredSelector(elements['timeline-play'], 'span');
  *   windowDays: number,
  *   isGlobe: boolean,
  *   mapReady: boolean,
+ *   hasMapError: boolean,
+ *   loadSequence: number,
  *   playbackId: number | null,
  * }}
  */
@@ -151,8 +158,17 @@ const state = {
   windowDays: 7,
   isGlobe: true,
   mapReady: false,
+  hasMapError: false,
+  loadSequence: 0,
   playbackId: null,
 };
+
+const hoverPopup = new maplibregl.Popup({
+  closeButton: false,
+  closeOnClick: false,
+  offset: 12,
+  className: 'event-hover-popup',
+});
 
 const map = new maplibregl.Map({
   container: 'earthquake-map',
@@ -206,6 +222,15 @@ function formatDate(value, options = {}) {
     day: 'numeric',
     year: 'numeric',
     ...options,
+  }).format(new Date(value));
+}
+
+/** @param {string | number | Date} value */
+function formatShortDate(value) {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: 'UTC',
+    month: 'short',
+    day: 'numeric',
   }).format(new Date(value));
 }
 
@@ -304,22 +329,31 @@ function renderSummary() {
   );
 }
 
+function syncProjectionControl() {
+  const nextLabel = state.isGlobe ? 'Mercator' : 'Globe';
+  elements['projection-toggle'].textContent = nextLabel;
+  elements['projection-toggle'].disabled = !state.mapReady;
+  elements['projection-toggle'].setAttribute(
+    'aria-label',
+    `Switch map projection to ${nextLabel}`
+  );
+}
+
 function renderTimeline() {
   const generatedAt = state.feedGeneratedAt;
-  if (generatedAt == null) return;
+  elements['timeline-window'].textContent = `${state.windowDays}-day window`;
+  elements['timeline-scrubber'].value = String(state.timelineIndex);
+  if (generatedAt == null) {
+    elements['timeline-date'].textContent = 'Not available';
+    elements['timeline-start'].textContent = 'Not available';
+    elements['timeline-end'].textContent = 'Not available';
+    return;
+  }
   const fullStart = generatedAt - 29 * DAY_MS;
   const { end } = getCurrentTimeWindow();
   elements['timeline-date'].textContent = formatDate(end, { weekday: 'short' });
-  elements['timeline-start'].textContent = formatDate(fullStart, {
-    month: 'short',
-    day: 'numeric',
-  });
-  elements['timeline-end'].textContent = formatDate(generatedAt, {
-    month: 'short',
-    day: 'numeric',
-  });
-  elements['timeline-window'].textContent = `${state.windowDays}-day window`;
-  elements['timeline-scrubber'].value = String(state.timelineIndex);
+  elements['timeline-start'].textContent = formatShortDate(fullStart);
+  elements['timeline-end'].textContent = formatShortDate(generatedAt);
 }
 
 function renderFilterSummary() {
@@ -329,9 +363,11 @@ function renderFilterSummary() {
       .item(0)
       ?.textContent?.split(' - ')
       .at(0) ?? 'All depths';
+  const windowLabel =
+    state.windowDays === 1 ? '1 day' : `${state.windowDays} days`;
   elements['magnitude-output'].textContent = `M${minMagnitude}+`;
   elements['filter-summary'].textContent =
-    `M${minMagnitude}+ | ${depthLabel.toLowerCase()} | ${state.windowDays} days`;
+    `M${minMagnitude}+ | ${depthLabel.toLowerCase()} | ${windowLabel}`;
 }
 
 /** @returns {Exclude<DepthBucket, 'unknown'>} */
@@ -353,9 +389,26 @@ function topEvents(features, limit = 5) {
       (left, right) =>
         right.properties.mag - left.properties.mag ||
         right.properties.sig - left.properties.sig ||
-        right.properties.time - left.properties.time
+        right.properties.time - left.properties.time ||
+        left.id.localeCompare(right.id)
     )
     .slice(0, limit);
+}
+
+function syncSelectedListItem() {
+  for (const button of elements['event-list'].querySelectorAll(
+    'button[data-event-id]'
+  )) {
+    const isSelected =
+      state.selectedId != null &&
+      button.getAttribute('data-event-id') === state.selectedId;
+    button.classList.toggle('is-selected', isSelected);
+    if (isSelected) {
+      button.setAttribute('aria-current', 'true');
+    } else {
+      button.removeAttribute('aria-current');
+    }
+  }
 }
 
 function renderEventList() {
@@ -373,7 +426,7 @@ function renderEventList() {
     magnitude.textContent = magnitudeText(feature.properties.mag);
     magnitude.style.setProperty(
       '--magnitude-color',
-      feature.properties.mag >= 6 ? '#ff3e5e' : '#f3a34b'
+      getMagnitudeColor(feature.properties.mag)
     );
     place.textContent = feature.properties.place;
     detail.textContent = `${formatDateTime(feature.properties.time)} | ${feature.properties.depth.toFixed(1)} km deep`;
@@ -391,6 +444,7 @@ function renderEventList() {
   }
 
   elements['event-list'].replaceChildren(fragment);
+  syncSelectedListItem();
 }
 
 function updateMapSources() {
@@ -400,7 +454,16 @@ function updateMapSources() {
 }
 
 function applyFilters() {
-  if (!state.feedGeneratedAt) return;
+  if (state.feedGeneratedAt == null) {
+    state.filteredFeatures = [];
+    closeDetail();
+    updateMapSources();
+    renderSummary();
+    renderTimeline();
+    renderFilterSummary();
+    renderEventList();
+    return;
+  }
   const { start, end } = getCurrentTimeWindow();
   state.filteredFeatures = filterFeatures(state.allFeatures, {
     minMagnitude: Number(elements['magnitude-filter'].value),
@@ -443,11 +506,13 @@ function setDetailText(id, value) {
  */
 function selectEvent(feature, { moveMap = true } = {}) {
   if (!feature) return;
+  hoverPopup.remove();
   state.selectedId = feature.id;
   const properties = feature.properties;
   const [longitude, latitude] = feature.geometry.coordinates;
 
   setDetailText('detail-magnitude', magnitudeText(properties.mag));
+  elements['detail-magnitude'].style.color = getMagnitudeColor(properties.mag);
   setDetailText('event-detail-title', properties.place);
   setDetailText('detail-time', formatDateTime(properties.time));
   setDetailText('detail-depth', `${properties.depth.toFixed(1)} km`);
@@ -474,12 +539,14 @@ function selectEvent(feature, { moveMap = true } = {}) {
     elements['detail-source'].removeAttribute('aria-disabled');
     elements['detail-source'].textContent = 'Open official USGS event';
   } else {
-    elements['detail-source'].href = 'https://earthquake.usgs.gov/';
+    elements['detail-source'].removeAttribute('href');
     elements['detail-source'].setAttribute('aria-disabled', 'true');
     elements['detail-source'].textContent = 'USGS event link unavailable';
   }
 
   elements['event-detail'].hidden = false;
+  atlasShell.classList.add('has-detail');
+  syncSelectedListItem();
   getGeoJsonSource('selected-event')?.setData(eventCollection([feature]));
   if (moveMap) {
     map.flyTo({
@@ -491,19 +558,46 @@ function selectEvent(feature, { moveMap = true } = {}) {
   }
 }
 
-function closeDetail() {
+/** @param {{restoreFocus?: boolean}} [options] */
+function closeDetail({ restoreFocus = false } = {}) {
+  const previousId = state.selectedId;
+  const focusInsideDetail = elements['event-detail'].contains(
+    document.activeElement
+  );
   state.selectedId = null;
   elements['event-detail'].hidden = true;
+  atlasShell.classList.remove('has-detail');
+  syncSelectedListItem();
   getGeoJsonSource('selected-event')?.setData(EMPTY_COLLECTION);
+
+  if (restoreFocus && focusInsideDetail) {
+    const matchingButton = previousId
+      ? Array.from(
+          elements['event-list'].querySelectorAll('button[data-event-id]')
+        ).find(
+          (button) =>
+            button instanceof HTMLButtonElement &&
+            button.dataset.eventId === previousId
+        )
+      : null;
+    if (matchingButton instanceof HTMLButtonElement) {
+      matchingButton.focus();
+    } else if (!elements['focus-strongest'].disabled) {
+      elements['focus-strongest'].focus();
+    }
+  }
 }
 
 /** @param {{silent?: boolean}} [options] */
 async function loadData({ silent = false } = {}) {
+  const sequence = state.loadSequence + 1;
+  state.loadSequence = sequence;
   if (!silent) setLoadingState();
   try {
     const collection = await fetchFeatureCollection(
       dataSources.liveEarthquakes
     );
+    if (sequence !== state.loadSequence) return;
     reportRejectedFeatures(collection, 'Live USGS feed');
     state.allFeatures = collection.features;
     state.feedGeneratedAt = collection.metadata.generated;
@@ -514,6 +608,17 @@ async function loadData({ silent = false } = {}) {
     setFeedState('live');
     elements['panel-notice'].hidden = true;
   } catch (liveError) {
+    if (sequence !== state.loadSequence) return;
+    if (silent && state.allFeatures.length > 0 && !state.snapshotMetadata) {
+      console.warn(
+        'Background USGS refresh failed; keeping the last accepted live feed.',
+        liveError
+      );
+      elements['panel-notice'].textContent =
+        'Background refresh failed. Showing the last accepted live USGS feed.';
+      elements['panel-notice'].hidden = false;
+      return;
+    }
     console.warn(
       'Unable to load the live USGS monthly feed; using the labeled fallback.',
       liveError
@@ -523,6 +628,7 @@ async function loadData({ silent = false } = {}) {
         fetchFeatureCollection(dataSources.fallbackSnapshot),
         fetchJson(dataSources.fallbackMetadata),
       ]);
+      if (sequence !== state.loadSequence) return;
       reportRejectedFeatures(collection, 'Bundled USGS fallback');
       const receipt = validateFallbackReceipt(collection, metadata);
       state.allFeatures = collection.features;
@@ -536,13 +642,15 @@ async function loadData({ silent = false } = {}) {
         'The live monthly feed is unavailable. The map is showing a narrower, committed snapshot of significant events only.';
       elements['panel-notice'].hidden = false;
     } catch (fallbackError) {
+      if (sequence !== state.loadSequence) return;
       console.error(
         'Unable to load live or fallback earthquake data.',
         fallbackError
       );
       state.allFeatures = [];
       state.filteredFeatures = [];
-      state.feedGeneratedAt = Date.now();
+      state.feedGeneratedAt = null;
+      state.snapshotMetadata = null;
       elements['feed-state'].dataset.tone = 'error';
       elements['feed-label'].textContent = 'Earthquake data unavailable';
       elements['feed-detail'].textContent =
@@ -552,11 +660,14 @@ async function loadData({ silent = false } = {}) {
       elements['panel-notice'].hidden = false;
     }
   } finally {
-    elements['refresh-data'].disabled = false;
-    elements['timeline-scrubber'].disabled = !state.allFeatures.length;
-    elements['timeline-play'].disabled =
-      !state.allFeatures.length || reducedMotion.matches;
-    applyFilters();
+    if (sequence === state.loadSequence) {
+      if (!state.allFeatures.length) stopPlayback();
+      elements['refresh-data'].disabled = false;
+      elements['timeline-scrubber'].disabled = !state.allFeatures.length;
+      elements['timeline-play'].disabled =
+        !state.allFeatures.length || reducedMotion.matches;
+      applyFilters();
+    }
   }
 }
 
@@ -575,8 +686,13 @@ function addEarthquakeLayers() {
     cluster: true,
     clusterMaxZoom: 4,
     clusterRadius: 42,
+    promoteId: 'eventId',
   });
-  map.addSource('selected-event', { type: 'geojson', data: EMPTY_COLLECTION });
+  map.addSource('selected-event', {
+    type: 'geojson',
+    data: EMPTY_COLLECTION,
+    promoteId: 'eventId',
+  });
 
   map.addLayer(
     {
@@ -743,12 +859,10 @@ function addEarthquakeLayers() {
  * @returns {EarthquakeFeature | null}
  */
 function eventFromMapFeature(renderedFeature) {
-  if (renderedFeature?.id == null) return null;
-  return (
-    state.filteredFeatures.find(
-      ({ id }) => id === String(renderedFeature.id)
-    ) ?? null
-  );
+  const rawId = renderedFeature?.properties?.eventId ?? renderedFeature?.id;
+  if (rawId == null) return null;
+  const featureId = String(rawId);
+  return state.filteredFeatures.find(({ id }) => id === featureId) ?? null;
 }
 
 function bindMapInteractions() {
@@ -764,14 +878,25 @@ function bindMapInteractions() {
     ) {
       return;
     }
-    const zoom = await source.getClusterExpansionZoom(clusterId);
-    map.easeTo({
-      center: /** @type {[number, number]} */ (
-        cluster.geometry.coordinates.slice(0, 2)
-      ),
-      zoom,
-      duration: reducedMotion.matches ? 0 : 650,
-    });
+    try {
+      const zoom = await source.getClusterExpansionZoom(clusterId);
+      map.easeTo({
+        center: /** @type {[number, number]} */ (
+          cluster.geometry.coordinates.slice(0, 2)
+        ),
+        zoom,
+        duration: reducedMotion.matches ? 0 : 650,
+      });
+    } catch {
+      return;
+    }
+  });
+
+  map.on('mouseenter', 'event-clusters', () => {
+    map.getCanvas().style.cursor = 'pointer';
+  });
+  map.on('mouseleave', 'event-clusters', () => {
+    map.getCanvas().style.cursor = '';
   });
 
   map.on('click', 'event-points', (event) => {
@@ -779,12 +904,6 @@ function bindMapInteractions() {
     selectEvent(feature, { moveMap: false });
   });
 
-  const hoverPopup = new maplibregl.Popup({
-    closeButton: false,
-    closeOnClick: false,
-    offset: 12,
-    className: 'event-hover-popup',
-  });
   map.on('mouseenter', 'event-points', (event) => {
     map.getCanvas().style.cursor = 'pointer';
     const feature = eventFromMapFeature(event.features?.[0]);
@@ -793,6 +912,7 @@ function bindMapInteractions() {
     const strong = document.createElement('strong');
     const place = document.createElement('span');
     strong.textContent = magnitudeText(feature.properties.mag);
+    strong.style.color = getMagnitudeColor(feature.properties.mag);
     place.textContent = feature.properties.place;
     content.append(strong, place);
     hoverPopup
@@ -900,7 +1020,9 @@ function bindControls() {
   elements['focus-strongest'].addEventListener('click', () =>
     selectEvent(selectStrongest(state.filteredFeatures))
   );
-  elements['close-detail'].addEventListener('click', closeDetail);
+  elements['close-detail'].addEventListener('click', () =>
+    closeDetail({ restoreFocus: true })
+  );
   elements['event-list'].addEventListener('click', (event) => {
     if (!(event.target instanceof Element)) return;
     const button = event.target.closest('button[data-event-id]');
@@ -921,11 +1043,15 @@ function bindControls() {
     atlasPanel.classList.toggle('is-collapsed', expanded);
   });
   elements['projection-toggle'].addEventListener('click', () => {
-    state.isGlobe = !state.isGlobe;
-    map.setProjection({ type: state.isGlobe ? 'globe' : 'mercator' });
-    elements['projection-toggle'].textContent = state.isGlobe
-      ? 'Mercator'
-      : 'Globe';
+    if (!state.mapReady) return;
+    const nextIsGlobe = !state.isGlobe;
+    try {
+      map.setProjection({ type: nextIsGlobe ? 'globe' : 'mercator' });
+      state.isGlobe = nextIsGlobe;
+      syncProjectionControl();
+    } catch (error) {
+      console.warn('Unable to switch map projection.', error);
+    }
   });
   elements['toggle-events'].addEventListener(
     'change',
@@ -940,7 +1066,9 @@ function bindControls() {
     syncLayerVisibilityControls
   );
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') closeDetail();
+    if (event.key === 'Escape' && !elements['event-detail'].hidden) {
+      closeDetail({ restoreFocus: true });
+    }
   });
   reducedMotion.addEventListener('change', () => {
     if (reducedMotion.matches) stopPlayback();
@@ -951,6 +1079,7 @@ function bindControls() {
 
 map.on('load', () => {
   state.mapReady = true;
+  state.hasMapError = false;
   elements['earthquake-map'].dataset.ready = 'true';
   try {
     map.setProjection({ type: 'globe' });
@@ -961,9 +1090,7 @@ map.on('load', () => {
     );
     state.isGlobe = false;
   }
-  elements['projection-toggle'].textContent = state.isGlobe
-    ? 'Mercator'
-    : 'Globe';
+  syncProjectionControl();
   addEarthquakeLayers();
   syncLayerVisibilityControls();
   bindMapInteractions();
@@ -975,13 +1102,17 @@ map.on('error', (event) => {
   const sourceId = /** @type {{sourceId?: string}} */ (event).sourceId;
   if (sourceId === 'earthquake-events' || sourceId === 'earthquake-heat')
     return;
+  state.hasMapError = true;
   setMapMessage(
     'The basemap reported a service error. Data controls remain available.'
   );
 });
 
-map.on('idle', () => setMapMessage(''));
+map.on('idle', () => {
+  if (state.mapReady && !state.hasMapError) setMapMessage('');
+});
 
+syncProjectionControl();
 renderLegend();
 bindControls();
 void loadData();

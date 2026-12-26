@@ -8,6 +8,7 @@ export type FeedMode = 'loading' | 'live' | 'fallback';
 export interface EarthquakeProperties {
   alert: AlertLevel | null;
   depth: number;
+  eventId: string;
   felt: number | null;
   mag: number;
   magType: string;
