@@ -2,10 +2,15 @@
   "extends": "@parcel/config-default",
   "transformers": {
     "url:*.json": ["@parcel/transformer-raw"],
-    "url:*.geojson": ["@parcel/transformer-raw"]
+    "url:*.geojson": ["@parcel/transformer-raw"],
+    "url:*.mjs": ["@parcel/transformer-raw"]
   },
   "packagers": {
     "*.json": "@parcel/packager-raw-url",
-    "*.geojson": "@parcel/packager-raw-url"
+    "*.geojson": "@parcel/packager-raw-url",
+    "*.mjs": "@parcel/packager-raw-url"
+  },
+  "optimizers": {
+    "*.mjs": []
   }
 }

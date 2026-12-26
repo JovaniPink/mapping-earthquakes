@@ -94,6 +94,41 @@ test('builds MapLibre runtime with the official live feed and no retired snapsho
   );
 });
 
+test('bundles the MapLibre worker asset and wires it into the runtime', async () => {
+  const files = await listFiles(fileURLToPath(distDirectory));
+  const workerFiles = files.filter(
+    (filename) =>
+      path.basename(filename).startsWith('maplibre-gl-worker.') &&
+      filename.endsWith('.mjs')
+  );
+
+  assert.equal(
+    workerFiles.length,
+    1,
+    'expected one emitted MapLibre worker asset'
+  );
+  const workerFile = workerFiles.at(0);
+  assert.ok(workerFile);
+  const workerSource = await readFile(workerFile, 'utf8');
+  assert.ok(
+    workerSource.length > 100_000,
+    'expected a complete MapLibre worker script'
+  );
+  assert.doesNotMatch(workerSource, /from\s*["']\.\/maplibre-gl-shared/);
+
+  const javascriptFiles = files.filter((filename) => filename.endsWith('.js'));
+  const javascript = (
+    await Promise.all(
+      javascriptFiles.map((filename) => readFile(filename, 'utf8'))
+    )
+  ).join('\n');
+  const emittedWorkerName = path.basename(workerFile);
+  assert.ok(
+    javascript.includes(emittedWorkerName),
+    `expected built runtime to reference ${emittedWorkerName}`
+  );
+});
+
 test('ships the social preview referenced by the built page', async () => {
   const files = await listFiles(fileURLToPath(distDirectory));
   const socialImages = files.filter(

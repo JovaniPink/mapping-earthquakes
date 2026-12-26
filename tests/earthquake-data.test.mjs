@@ -144,6 +144,7 @@ test('normalizes valid features and rejects malformed coordinates and values', (
   assert.equal(isFeatureCollection(null), false);
   assert.equal(isFeatureCollection([]), false);
   assert.equal(normalizeFeature(null), null);
+  assert.equal(feature().properties.eventId, 'event-1');
   assert.equal(feature().properties.depth, 12);
   assert.equal(feature().properties.felt, null);
   assert.equal(
@@ -181,6 +182,9 @@ test('preserves zero while keeping absent optional observations unknown', () => 
   assert.equal(toFiniteNumber('0'), 0);
   assert.equal(toFiniteNumber(null), null);
   assert.equal(toFiniteNumber('  '), null);
+  assert.equal(toFiniteNumber(false), null);
+  assert.equal(toFiniteNumber(true), null);
+  assert.equal(toFiniteNumber([]), null);
 
   const normalized = normalizeFeature({
     type: 'Feature',

@@ -78,7 +78,7 @@ layer panel.
 - [Corepack](https://github.com/nodejs/corepack#readme), bundled with the
   supported Node 24 releases
 
-The repository pins npm 12.0.2 with an integrity digest in `package.json`.
+The repository pins npm 12.2.3 with an integrity digest in `package.json`.
 Running npm through Corepack uses that exact package-manager release instead of
 silently accepting whichever npm happens to be installed globally. npm's
 [`devEngines`](https://docs.npmjs.com/cli/v12/configuring-npm/package-json/#devengines)
