@@ -259,6 +259,7 @@ async function assertNoOverlaps(targetPage) {
       ['event-detail', '.event-detail'],
       ['time-instrument', '.time-instrument'],
       ['source-dock', '.source-dock'],
+      ['map-message', '.map-message'],
       ['map-controls', '.maplibregl-ctrl-top-right'],
     ];
     /** @type {Array<{name: string, top: number, right: number, bottom: number, left: number}>} */
@@ -341,6 +342,29 @@ test('keeps floating panels non-overlapping on tablet and mobile viewports', asy
     await expect(page.locator('#event-detail')).toBeVisible();
     await assertNoOverlaps(page);
     await page.locator('#panel-toggle').click();
+    await assertNoOverlaps(page);
+    browser.assertClean();
+  }
+});
+
+test('keeps basemap error banner non-overlapping across intermediate and mobile viewports', async ({
+  page,
+}) => {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 1120, height: 768 },
+    { width: 1024, height: 768 },
+    { width: 861, height: 700 },
+    { width: 800, height: 900 },
+    { width: 390, height: 844 },
+    { width: 390, height: 667 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const browser = await openAtlas(page, { basemap: 'unavailable' });
+    await expect(page.locator('#map-message')).toBeVisible();
+    await assertNoOverlaps(page);
+    await page.locator('#focus-strongest').click();
+    await expect(page.locator('#event-detail')).toBeVisible();
     await assertNoOverlaps(page);
     browser.assertClean();
   }
