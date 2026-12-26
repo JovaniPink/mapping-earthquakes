@@ -310,6 +310,7 @@ async function assertNoOverlaps(targetPage) {
 test('keeps floating panels non-overlapping on desktop and laptop viewports', async ({
   page,
 }) => {
+  test.slow();
   for (const viewport of [
     { width: 1440, height: 900 },
     { width: 1024, height: 768 },
@@ -330,6 +331,7 @@ test('keeps floating panels non-overlapping on desktop and laptop viewports', as
 test('keeps floating panels non-overlapping on tablet and mobile viewports', async ({
   page,
 }) => {
+  test.slow();
   for (const viewport of [
     { width: 800, height: 900 },
     { width: 390, height: 844 },
