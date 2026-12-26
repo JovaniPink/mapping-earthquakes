@@ -249,68 +249,88 @@ test('disables navigation on events with untrusted source URLs', async ({
   browser.assertClean();
 });
 
-test('keeps floating panels non-overlapping on desktop and mobile viewports', async ({
-  page,
-}) => {
-  /** @param {import('@playwright/test').Page} targetPage */
-  async function assertNoOverlaps(targetPage) {
-    const layout = await targetPage.evaluate(() => {
-      /** @type {Array<[string, string]>} */
-      const selectors = [
-        ['atlas-panel', '.atlas-panel'],
-        ['layer-panel', '.layer-panel'],
-        ['event-detail', '.event-detail'],
-        ['time-instrument', '.time-instrument'],
-        ['source-dock', '.source-dock'],
-        ['map-controls', '.maplibregl-ctrl-top-right'],
-      ];
-      /** @type {Array<{name: string, top: number, right: number, bottom: number, left: number}>} */
-      const visible = [];
-      for (const [name, selector] of selectors) {
-        const el = document.querySelector(selector);
-        if (!el || el.hasAttribute('hidden')) continue;
-        if (getComputedStyle(el).display === 'none') continue;
-        const rect = el.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) continue;
-        visible.push({
-          name,
-          top: rect.top,
-          right: rect.right,
-          bottom: rect.bottom,
-          left: rect.left,
-        });
-      }
-      /** @type {string[]} */
-      const overlaps = [];
-      for (let i = 0; i < visible.length; i += 1) {
-        for (let j = i + 1; j < visible.length; j += 1) {
-          const first = visible[i];
-          const second = visible[j];
-          if (!first || !second) continue;
-          const x =
-            Math.min(first.right, second.right) -
-            Math.max(first.left, second.left);
-          const y =
-            Math.min(first.bottom, second.bottom) -
-            Math.max(first.top, second.top);
-          if (x > 1 && y > 1) {
-            overlaps.push(
-              `${first.name} <-> ${second.name} (${Math.round(x)}x${Math.round(y)})`
-            );
-          }
+/** @param {import('@playwright/test').Page} targetPage */
+async function assertNoOverlaps(targetPage) {
+  const layout = await targetPage.evaluate(() => {
+    /** @type {Array<[string, string]>} */
+    const selectors = [
+      ['atlas-panel', '.atlas-panel'],
+      ['layer-panel', '.layer-panel'],
+      ['event-detail', '.event-detail'],
+      ['time-instrument', '.time-instrument'],
+      ['source-dock', '.source-dock'],
+      ['map-controls', '.maplibregl-ctrl-top-right'],
+    ];
+    /** @type {Array<{name: string, top: number, right: number, bottom: number, left: number}>} */
+    const visible = [];
+    for (const [name, selector] of selectors) {
+      const el = document.querySelector(selector);
+      if (!el || el.hasAttribute('hidden')) continue;
+      if (getComputedStyle(el).display === 'none') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) continue;
+      visible.push({
+        name,
+        top: rect.top,
+        right: rect.right,
+        bottom: rect.bottom,
+        left: rect.left,
+      });
+    }
+    /** @type {string[]} */
+    const overlaps = [];
+    for (let i = 0; i < visible.length; i += 1) {
+      for (let j = i + 1; j < visible.length; j += 1) {
+        const first = visible[i];
+        const second = visible[j];
+        if (!first || !second) continue;
+        const x =
+          Math.min(first.right, second.right) -
+          Math.max(first.left, second.left);
+        const y =
+          Math.min(first.bottom, second.bottom) -
+          Math.max(first.top, second.top);
+        if (x > 1 && y > 1) {
+          overlaps.push(
+            `${first.name} <-> ${second.name} (${Math.round(x)}x${Math.round(y)})`
+          );
         }
       }
-      return {
-        overflowX: document.documentElement.scrollWidth > window.innerWidth,
-        overlaps,
-      };
-    });
-    expect(layout.overflowX, 'horizontal overflow').toBe(false);
-    expect(layout.overlaps, 'overlapping panels').toEqual([]);
-  }
+    }
+    return {
+      overflowX: document.documentElement.scrollWidth > window.innerWidth,
+      overlaps,
+    };
+  });
+  expect(layout.overflowX, 'horizontal overflow').toBe(false);
+  expect(layout.overlaps, 'overlapping panels').toEqual([]);
+}
 
+test('keeps floating panels non-overlapping on desktop and laptop viewports', async ({
+  page,
+}) => {
   for (const viewport of [
     { width: 1440, height: 900 },
+    { width: 1024, height: 768 },
+    { width: 861, height: 700 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const browser = await openAtlas(page);
+    await assertNoOverlaps(page);
+    await page.locator('#focus-strongest').click();
+    await expect(page.locator('#event-detail')).toBeVisible();
+    await assertNoOverlaps(page);
+    await page.locator('#panel-toggle').click();
+    await assertNoOverlaps(page);
+    browser.assertClean();
+  }
+});
+
+test('keeps floating panels non-overlapping on tablet and mobile viewports', async ({
+  page,
+}) => {
+  for (const viewport of [
+    { width: 800, height: 900 },
     { width: 390, height: 844 },
     { width: 390, height: 667 },
   ]) {
