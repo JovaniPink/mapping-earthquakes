@@ -8,7 +8,7 @@
     "url": "git+https://github.com/JovaniPink/mapping-earthquakes"
   },
   "homepage": "https://github.com/JovaniPink/mapping-earthquakes#readme",
-  "packageManager": "npm@12.0.2+sha224.4c4977784242293bf5a4f80d28aab2d001ba8a7a4532285591a158aa",
+  "packageManager": "npm@12.2.3+sha512.a2f98d4517bbe89bdca7513a88e78f43a1fd66be1730eaea81f69e18d86d46f3f75d29762e8fdaf42d4de7f8d194b2ebb2a09e9bfa268067591e96796baca7d5",
   "devEngines": {
     "runtime": {
       "name": "node",
@@ -17,7 +17,7 @@
     },
     "packageManager": {
       "name": "npm",
-      "version": "12.0.2",
+      "version": "12.2.3",
       "onFail": "error"
     }
   },
@@ -51,7 +51,7 @@
   "author": "Jovani Pink",
   "license": "MIT",
   "dependencies": {
-    "maplibre-gl": "6.6.0"
+    "maplibre-gl": "6.23.1"
   },
   "devDependencies": {
     "@parcel/packager-raw-url": "^2.16.4",
@@ -60,11 +60,11 @@
     "@parcel/transformer-webmanifest": "^2.16.4",
     "@playwright/test": "1.62.1",
     "@types/geojson": "7946.0.16",
-    "@types/node": "24.13.3",
+    "@types/node": "24.19.5",
     "parcel": "2.16.4",
-    "prettier": "3.9.6",
-    "sass": "1.103.1",
-    "typescript": "7.0.2"
+    "prettier": "3.10.3",
+    "sass": "1.109.0",
+    "typescript": "7.1.2"
   },
   "engines": {
     "node": "^24.15.0"
